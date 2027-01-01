@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import sys
 import urllib.error
@@ -334,11 +335,12 @@ class MatchCenterHandler(SimpleHTTPRequestHandler):
 
 
 def main() -> None:
-    port = 8765
+    port = int(os.environ.get("PORT", 8765))
     if len(sys.argv) > 1:
         port = int(sys.argv[1])
-    server = ThreadingHTTPServer(("127.0.0.1", port), MatchCenterHandler)
-    print(f"Live Football Match Center running at http://127.0.0.1:{port}")
+    host = "0.0.0.0" if "PORT" in os.environ else "127.0.0.1"
+    server = ThreadingHTTPServer((host, port), MatchCenterHandler)
+    print(f"Live Football Match Center running at http://{host}:{port}")
     print("Press Ctrl+C to stop.")
     try:
         server.serve_forever()
