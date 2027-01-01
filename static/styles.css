@@ -446,6 +446,36 @@ body {
   font-weight: 700;
 }
 
+.form-circles {
+  display: flex;
+  gap: 4px;
+}
+
+.form-circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: #fff;
+  cursor: default;
+}
+
+.form-circle.form-w {
+  background: var(--green);
+}
+
+.form-circle.form-l {
+  background: var(--live);
+}
+
+.form-circle.form-d {
+  background: var(--amber);
+}
+
 .sb-center {
   display: flex;
   flex-direction: column;

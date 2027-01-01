@@ -172,6 +172,23 @@ async function getMatchSummary(leagueCode, eventId) {
     };
   }
 
+  // Last five results (W/D/L) per team, as ESPN returns them - most recent first.
+  const lastFiveById = new Map(
+    (data.lastFiveGames || []).map((block) => [
+      block.team && block.team.id,
+      (block.events || []).map((ev) => ({
+        result: ev.gameResult || "",
+        score: ev.score || "",
+        opponent: (ev.opponent || {}).abbreviation || (ev.opponent || {}).displayName || "",
+      })),
+    ])
+  );
+  for (const side of ["home", "away"]) {
+    if (competitors[side]) {
+      competitors[side].lastFive = lastFiveById.get(competitors[side].id) || [];
+    }
+  }
+
   const rosters = (data.rosters || []).map(parseRosterTeam);
 
   const statsBySide = { home: [], away: [] };
@@ -475,6 +492,19 @@ async function loadMatchDetail() {
   }
 }
 
+function renderFormCircles(lastFive) {
+  if (!lastFive || lastFive.length === 0) return "";
+  const circles = lastFive
+    .map((g) => {
+      const letter = (g.result || "").toUpperCase();
+      const cls = letter === "W" ? "form-w" : letter === "L" ? "form-l" : "form-d";
+      const title = `${letter || "?"}${g.score ? ` ${g.score}` : ""}${g.opponent ? ` vs ${g.opponent}` : ""}`;
+      return `<span class="form-circle ${cls}" title="${escapeHtml(title)}">${escapeHtml(letter || "?")}</span>`;
+    })
+    .join("");
+  return `<div class="form-circles">${circles}</div>`;
+}
+
 function renderModalHeader(d) {
   els.modalLeague.textContent = d.leagueName || d.leagueCode;
   const homeScore = d.home?.score ?? "-";
@@ -485,6 +515,7 @@ function renderModalHeader(d) {
     <div class="sb-team">
       ${d.home?.logo ? `<img class="sb-logo" src="${escapeHtml(d.home.logo)}" alt="" />` : ""}
       <div class="sb-name">${escapeHtml(d.home?.name || "Home")}</div>
+      ${renderFormCircles(d.home?.lastFive)}
     </div>
     <div class="sb-center">
       ${getStatusBadge({ state: d.state, clock: d.clock, statusDetail: statusLabel, date: d.date })}
@@ -494,6 +525,7 @@ function renderModalHeader(d) {
     <div class="sb-team">
       ${d.away?.logo ? `<img class="sb-logo" src="${escapeHtml(d.away.logo)}" alt="" />` : ""}
       <div class="sb-name">${escapeHtml(d.away?.name || "Away")}</div>
+      ${renderFormCircles(d.away?.lastFive)}
     </div>
   `;
 }
