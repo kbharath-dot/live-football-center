@@ -1,3 +1,235 @@
+// Matches server.py's LEAGUES list. Fetched directly from ESPN's public site API
+// (https://site.api.espn.com/...) in the browser - no backend needed, since ESPN sends
+// permissive CORS headers (access-control-allow-origin: *) on these endpoints.
+const LEAGUES = [
+  { code: "uefa.champions", name: "Champions League", country: "Europe", flag: "🏆" },
+  { code: "eng.1", name: "Premier League", country: "England", flag: "🏴󠁧󠁢󠁥󠁮󠁧󠁿" },
+  { code: "ita.1", name: "Serie A", country: "Italy", flag: "🇮🇹" },
+  { code: "esp.1", name: "La Liga", country: "Spain", flag: "🇪🇸" },
+  { code: "por.1", name: "Primeira Liga", country: "Portugal", flag: "🇵🇹" },
+  { code: "ger.1", name: "Bundesliga", country: "Germany", flag: "🇩🇪" },
+  { code: "fra.1", name: "Ligue 1", country: "France", flag: "🇫🇷" },
+  { code: "ned.1", name: "Eredivisie", country: "Netherlands", flag: "🇳🇱" },
+];
+
+async function fetchEspnJson(url) {
+  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error(`ESPN request failed (${res.status})`);
+  return res.json();
+}
+
+function parseEspnEvent(ev, leagueInfo) {
+  const comp = (ev.competitions || [{}])[0];
+  const competitors = comp.competitors || [];
+  const home = competitors.find((c) => c.homeAway === "home") || {};
+  const away = competitors.find((c) => c.homeAway === "away") || {};
+
+  const statusObj = ev.status || {};
+  const statusType = statusObj.type || {};
+  const state = statusType.state || "pre";
+
+  const homeTeam = home.team || {};
+  const awayTeam = away.team || {};
+
+  return {
+    id: ev.id,
+    leagueCode: leagueInfo.code,
+    leagueName: leagueInfo.name,
+    leagueFlag: leagueInfo.flag,
+    date: ev.date,
+    name: ev.name,
+    venue: (comp.venue || {}).fullName,
+    state,
+    statusDetail: statusType.shortDetail || statusType.description || "",
+    clock: statusObj.displayClock || "",
+    home: {
+      id: homeTeam.id,
+      name: homeTeam.shortDisplayName || homeTeam.displayName || "Home",
+      fullName: homeTeam.displayName || "Home",
+      abbr: homeTeam.abbreviation || "",
+      logo: homeTeam.logo || "",
+      score: state !== "pre" ? home.score : null,
+      winner: home.winner || false,
+    },
+    away: {
+      id: awayTeam.id,
+      name: awayTeam.shortDisplayName || awayTeam.displayName || "Away",
+      fullName: awayTeam.displayName || "Away",
+      abbr: awayTeam.abbreviation || "",
+      logo: awayTeam.logo || "",
+      score: state !== "pre" ? away.score : null,
+      winner: away.winner || false,
+    },
+  };
+}
+
+async function fetchLeagueMatches(leagueInfo, dates) {
+  const eventsById = new Map();
+  const errors = [];
+  for (const d of dates) {
+    const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${leagueInfo.code}/scoreboard?dates=${d}&limit=100`;
+    try {
+      const data = await fetchEspnJson(url);
+      for (const ev of data.events || []) {
+        if (ev.id && !eventsById.has(ev.id)) {
+          eventsById.set(ev.id, parseEspnEvent(ev, leagueInfo));
+        }
+      }
+    } catch (err) {
+      errors.push(`${leagueInfo.code} (${d}): ${err.message}`);
+    }
+  }
+  return { matches: Array.from(eventsById.values()), errors };
+}
+
+function ymd(date) {
+  return date.toISOString().slice(0, 10).replace(/-/g, "");
+}
+
+async function getAllMatches() {
+  const nowUtc = new Date();
+  const dates = [
+    ymd(new Date(nowUtc.getTime() - 86400000)),
+    ymd(nowUtc),
+    ymd(new Date(nowUtc.getTime() + 86400000)),
+  ];
+
+  const results = await Promise.all(LEAGUES.map((lg) => fetchLeagueMatches(lg, dates)));
+  const allMatches = results.flatMap((r) => r.matches);
+  const errors = results.flatMap((r) => r.errors);
+
+  const filtered = allMatches.filter((m) => {
+    if (m.state === "in") return true;
+    const kickoff = new Date(m.date);
+    if (Number.isNaN(kickoff.getTime())) return true;
+    const diffHours = (kickoff.getTime() - nowUtc.getTime()) / 3600000;
+    return diffHours >= -12 && diffHours <= 24;
+  });
+
+  const stateRank = { in: 0, pre: 1, post: 2 };
+  filtered.sort((a, b) => {
+    const r = (stateRank[a.state] ?? 3) - (stateRank[b.state] ?? 3);
+    return r !== 0 ? r : (a.date || "").localeCompare(b.date || "");
+  });
+
+  return { fetchedAt: nowUtc.toISOString(), leagues: LEAGUES, matches: filtered, errors };
+}
+
+function parseRosterTeam(rosterEntry) {
+  const team = rosterEntry.team || {};
+  const playersRaw = rosterEntry.roster || [];
+  const starters = [];
+  const subs = [];
+
+  for (const p of playersRaw) {
+    const athlete = p.athlete || {};
+    const pos = p.position || {};
+    const playerObj = {
+      id: athlete.id,
+      name: athlete.displayName || athlete.shortName || "Player",
+      shortName: athlete.shortName || athlete.displayName || "Player",
+      jersey: p.jersey || "",
+      position: pos.abbreviation || pos.displayName || "",
+      starter: Boolean(p.starter),
+      active: p.active !== undefined ? Boolean(p.active) : true,
+      subbedIn: Boolean(p.subbedIn),
+      subbedOut: Boolean(p.subbedOut),
+    };
+    (playerObj.starter ? starters : subs).push(playerObj);
+  }
+
+  return {
+    homeAway: rosterEntry.homeAway,
+    teamId: team.id,
+    teamName: team.displayName || "",
+    logo: team.logo || "",
+    formation: rosterEntry.formation || "",
+    starters,
+    substitutes: subs,
+    lineupAvailable: starters.length > 0,
+  };
+}
+
+async function getMatchSummary(leagueCode, eventId) {
+  const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${leagueCode}/summary?event=${encodeURIComponent(eventId)}`;
+  const data = await fetchEspnJson(url);
+
+  const header = data.header || {};
+  const comp = (header.competitions || [{}])[0];
+  const statusObj = comp.status || {};
+  const statusType = statusObj.type || {};
+  const state = statusType.state || "pre";
+
+  const competitors = {};
+  for (const c of comp.competitors || []) {
+    const t = c.team || {};
+    competitors[c.homeAway] = {
+      id: t.id,
+      name: t.displayName || t.shortDisplayName || "",
+      abbr: t.abbreviation || "",
+      logo: (t.logos || [{}])[0].href || t.logo || "",
+      score: state !== "pre" ? c.score : null,
+    };
+  }
+
+  const rosters = (data.rosters || []).map(parseRosterTeam);
+
+  const statsBySide = { home: [], away: [] };
+  for (const teamBox of (data.boxscore || {}).teams || []) {
+    const side = teamBox.homeAway;
+    if (side in statsBySide) {
+      statsBySide[side] = (teamBox.statistics || []).map((s) => ({
+        name: s.name,
+        label: s.label || s.name,
+        value: s.displayValue || "0",
+      }));
+    }
+  }
+  const awayLookup = new Map(statsBySide.away.map((s) => [s.name, s]));
+  const pairedStats = statsBySide.home.map((hs) => ({
+    name: hs.name,
+    label: hs.label,
+    home: hs.value,
+    away: (awayLookup.get(hs.name) || {}).value || "0",
+  }));
+
+  const events = (data.keyEvents || []).map((ke) => {
+    const keType = ke.type || {};
+    const clock = ke.clock || {};
+    const team = ke.team || {};
+    return {
+      id: ke.id,
+      type: keType.type || "",
+      typeText: keType.text || "",
+      text: ke.text || "",
+      clock: clock.displayValue || "",
+      period: (ke.period || {}).number,
+      scoringPlay: Boolean(ke.scoringPlay),
+      teamId: team.id,
+    };
+  });
+
+  const venue = ((data.gameInfo || {}).venue || {}).fullName;
+  const leagueInfo = LEAGUES.find((lg) => lg.code === leagueCode) || {};
+
+  return {
+    fetchedAt: new Date().toISOString(),
+    eventId,
+    leagueCode,
+    leagueName: leagueInfo.name || leagueCode,
+    date: comp.date,
+    venue,
+    state,
+    statusDetail: statusType.shortDetail || statusType.description || "",
+    clock: statusObj.displayClock || "",
+    home: competitors.home || {},
+    away: competitors.away || {},
+    rosters,
+    stats: pairedStats,
+    keyEvents: events,
+  };
+}
+
 const state = {
   leagues: [],
   matches: [],
@@ -60,9 +292,7 @@ async function fetchMatches() {
   els.errorBanner.classList.add("hidden");
 
   try {
-    const res = await fetch("/api/matches");
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Failed to load matches");
+    const data = await getAllMatches();
 
     state.leagues = data.leagues || [];
     state.matches = data.matches || [];
@@ -232,11 +462,7 @@ async function loadMatchDetail() {
   els.modalBody.innerHTML = `<div class="empty-state">Loading match stats &amp; lineups...</div>`;
 
   try {
-    const res = await fetch(
-      `/api/match?league=${encodeURIComponent(leagueCode)}&event=${encodeURIComponent(eventId)}`
-    );
-    const detail = await res.json();
-    if (!res.ok) throw new Error(detail.error || "Failed to load match details");
+    const detail = await getMatchSummary(leagueCode, eventId);
 
     state.activeDetail = detail;
     renderModalHeader(detail);
