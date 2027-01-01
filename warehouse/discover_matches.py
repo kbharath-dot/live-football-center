@@ -69,9 +69,9 @@ def upsert_match_stub(cur, ev: dict, league_code: str) -> None:
         INSERT INTO fact_match (
             match_id, league_code, season_label, match_date, venue,
             home_team_id, away_team_id, home_score, away_score,
-            state, status_detail, loaded_details
+            state, status_detail, loaded_details, updated_at
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, now())
         ON CONFLICT (match_id) DO UPDATE SET
             season_label = EXCLUDED.season_label,
             match_date = EXCLUDED.match_date,
@@ -83,7 +83,8 @@ def upsert_match_stub(cur, ev: dict, league_code: str) -> None:
             loaded_details = CASE
                 WHEN fact_match.state IS DISTINCT FROM EXCLUDED.state THEN FALSE
                 ELSE fact_match.loaded_details
-            END
+            END,
+            updated_at = now()
         """,
         (
             ev.get("id"),

@@ -49,7 +49,8 @@ CREATE TABLE IF NOT EXISTS fact_match (
     status_detail TEXT,
     attendance INT,
     referee TEXT,
-    loaded_details BOOLEAN NOT NULL DEFAULT FALSE
+    loaded_details BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS fact_match_team_stats (
@@ -72,6 +73,7 @@ CREATE TABLE IF NOT EXISTS fact_match_team_stats (
     total_tackles INT,
     interceptions INT,
     total_clearance INT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (match_id, team_id)
 );
 
@@ -84,7 +86,8 @@ CREATE TABLE IF NOT EXISTS fact_match_event (
     minute_display TEXT,
     player_id TEXT REFERENCES dim_player(player_id),
     secondary_player_id TEXT REFERENCES dim_player(player_id),
-    text TEXT
+    text TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS fact_match_lineup (
@@ -95,6 +98,7 @@ CREATE TABLE IF NOT EXISTS fact_match_lineup (
     jersey TEXT,
     starter BOOLEAN NOT NULL DEFAULT FALSE,
     formation TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (match_id, player_id)
 );
 

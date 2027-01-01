@@ -213,9 +213,9 @@ def write_match_detail(cur, detail: dict) -> None:
                 match_id, team_id, home_away, fouls_committed, yellow_cards, red_cards,
                 offsides, corners, saves, possession_pct, total_shots, shots_on_target,
                 total_passes, accurate_passes, total_crosses, accurate_crosses,
-                total_tackles, interceptions, total_clearance
+                total_tackles, interceptions, total_clearance, updated_at
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())
             ON CONFLICT (match_id, team_id) DO UPDATE SET
                 home_away = EXCLUDED.home_away,
                 fouls_committed = EXCLUDED.fouls_committed,
@@ -233,7 +233,8 @@ def write_match_detail(cur, detail: dict) -> None:
                 accurate_crosses = EXCLUDED.accurate_crosses,
                 total_tackles = EXCLUDED.total_tackles,
                 interceptions = EXCLUDED.interceptions,
-                total_clearance = EXCLUDED.total_clearance
+                total_clearance = EXCLUDED.total_clearance,
+                updated_at = now()
             """,
             (
                 match_id, ts["team_id"], ts["home_away"], ts["fouls_committed"], ts["yellow_cards"],
@@ -248,8 +249,8 @@ def write_match_detail(cur, detail: dict) -> None:
     for l in detail["lineups"]:
         cur.execute(
             """
-            INSERT INTO fact_match_lineup (match_id, team_id, player_id, position, jersey, starter, formation)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO fact_match_lineup (match_id, team_id, player_id, position, jersey, starter, formation, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, now())
             ON CONFLICT (match_id, player_id) DO NOTHING
             """,
             (match_id, l["team_id"], l["player_id"], l["position"], l["jersey"], l["starter"], l["formation"]),
@@ -259,8 +260,8 @@ def write_match_detail(cur, detail: dict) -> None:
     for e in detail["events"]:
         cur.execute(
             """
-            INSERT INTO fact_match_event (match_id, team_id, event_type, period, minute_display, player_id, secondary_player_id, text)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO fact_match_event (match_id, team_id, event_type, period, minute_display, player_id, secondary_player_id, text, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now())
             """,
             (match_id, e["team_id"], e["event_type"], e["period"], e["minute_display"], e["player_id"], e["secondary_player_id"], e["text"]),
         )
@@ -271,7 +272,8 @@ def write_match_detail(cur, detail: dict) -> None:
         SET venue = COALESCE(%s, venue),
             attendance = %s,
             referee = %s,
-            loaded_details = TRUE
+            loaded_details = TRUE,
+            updated_at = now()
         WHERE match_id = %s
         """,
         (detail["venue"], detail["attendance"], detail["referee"], match_id),
