@@ -9,6 +9,7 @@ valid foreign keys - but we don't go on to pull PSG's own full history from this
 
 import argparse
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
 from db import get_connection
@@ -56,11 +57,16 @@ def discover_cups(years: list[int] | None = None, competitions: list[dict] | Non
                 )
         conn.commit()
 
-        for comp in competitions:
-            for year in years:
-                url = SCOREBOARD_URL.format(code=comp["code"], year=year)
+        jobs = [(comp, year) for comp in competitions for year in years]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futures = {
+                pool.submit(fetch_json, SCOREBOARD_URL.format(code=comp["code"], year=year)): (comp, year)
+                for comp, year in jobs
+            }
+            for fut in as_completed(futures):
+                comp, year = futures[fut]
                 try:
-                    data = fetch_json(url)
+                    data = fut.result()
                 except Exception as exc:
                     print(f"[discover_cups] FAILED {comp['code']} {year}: {exc}", file=sys.stderr)
                     continue

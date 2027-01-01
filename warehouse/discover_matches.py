@@ -8,6 +8,7 @@ instead of iterating every calendar day.
 
 import argparse
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
 from db import get_connection
@@ -119,11 +120,16 @@ def discover(years: list[int] | None = None, league_codes: list[str] | None = No
                 )
         conn.commit()
 
-        for lg in leagues:
-            for year in years:
-                url = SCOREBOARD_URL.format(code=lg["code"], year=year)
+        jobs = [(lg, year) for lg in leagues for year in years]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futures = {
+                pool.submit(fetch_json, SCOREBOARD_URL.format(code=lg["code"], year=year)): (lg, year)
+                for lg, year in jobs
+            }
+            for fut in as_completed(futures):
+                lg, year = futures[fut]
                 try:
-                    data = fetch_json(url)
+                    data = fut.result()
                 except Exception as exc:
                     print(f"[discover] FAILED {lg['code']} {year}: {exc}", file=sys.stderr)
                     continue
