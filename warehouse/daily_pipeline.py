@@ -26,6 +26,7 @@ from pathlib import Path
 from db import get_connection
 from discover_matches import discover
 from discover_cup_matches import discover_cups
+from export_team_stats import export as export_team_stats
 from leagues import discovery_years
 from load_match_details import fetch_one, write_match_detail
 from load_managers import load as load_managers
@@ -105,6 +106,9 @@ def run() -> str:
 
     log.info("refreshing manager tenure seed (if any local edits)")
     load_managers()
+
+    log.info("exporting team stats JSON for the static frontend")
+    export_team_stats()
 
     elapsed = (datetime.now(timezone.utc) - started).total_seconds()
     return build_report(results, elapsed)

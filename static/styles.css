@@ -446,6 +446,19 @@ body {
   font-weight: 700;
 }
 
+.form-meta {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-bottom: 12px;
+  text-align: center;
+}
+
+.sb-standing {
+  font-size: 0.72rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 .form-circles {
   display: flex;
   gap: 4px;

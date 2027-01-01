@@ -165,6 +165,54 @@ SELECT
 FROM fact_match m
 WHERE m.state = 'post';
 
+-- One row per (match, team) with everything needed for form/stat aggregation: goals (incl.
+-- first/second-half split from events - own-goal events are already attributed by ESPN to the
+-- benefiting team, so no special-casing needed), plus every fact_match_team_stats column.
+CREATE OR REPLACE VIEW v_team_match_full AS
+SELECT
+    m.match_id, m.league_code, m.season_label, m.match_date, m.state,
+    m.home_team_id AS team_id,
+    m.home_score AS goals_for, m.away_score AS goals_against,
+    COALESCE(g.first_half_goals, 0) AS first_half_goals,
+    COALESCE(g.second_half_goals, 0) AS second_half_goals,
+    ts.corners, ts.offsides, ts.fouls_committed, ts.shots_on_target, ts.total_shots,
+    ts.yellow_cards, ts.red_cards, ts.possession_pct, ts.total_passes, ts.accurate_passes,
+    ts.total_crosses, ts.accurate_crosses, ts.total_tackles, ts.interceptions, ts.total_clearance, ts.saves
+FROM fact_match m
+LEFT JOIN fact_match_team_stats ts ON ts.match_id = m.match_id AND ts.team_id = m.home_team_id
+LEFT JOIN (
+    SELECT match_id, team_id,
+        count(*) FILTER (WHERE period = 1) AS first_half_goals,
+        count(*) FILTER (WHERE period = 2) AS second_half_goals
+    FROM fact_match_event
+    WHERE event_type IN ('goal', 'penalty-kick-scored', 'own-goal')
+    GROUP BY match_id, team_id
+) g ON g.match_id = m.match_id AND g.team_id = m.home_team_id
+WHERE m.state = 'post'
+
+UNION ALL
+
+SELECT
+    m.match_id, m.league_code, m.season_label, m.match_date, m.state,
+    m.away_team_id AS team_id,
+    m.away_score AS goals_for, m.home_score AS goals_against,
+    COALESCE(g.first_half_goals, 0) AS first_half_goals,
+    COALESCE(g.second_half_goals, 0) AS second_half_goals,
+    ts.corners, ts.offsides, ts.fouls_committed, ts.shots_on_target, ts.total_shots,
+    ts.yellow_cards, ts.red_cards, ts.possession_pct, ts.total_passes, ts.accurate_passes,
+    ts.total_crosses, ts.accurate_crosses, ts.total_tackles, ts.interceptions, ts.total_clearance, ts.saves
+FROM fact_match m
+LEFT JOIN fact_match_team_stats ts ON ts.match_id = m.match_id AND ts.team_id = m.away_team_id
+LEFT JOIN (
+    SELECT match_id, team_id,
+        count(*) FILTER (WHERE period = 1) AS first_half_goals,
+        count(*) FILTER (WHERE period = 2) AS second_half_goals
+    FROM fact_match_event
+    WHERE event_type IN ('goal', 'penalty-kick-scored', 'own-goal')
+    GROUP BY match_id, team_id
+) g ON g.match_id = m.match_id AND g.team_id = m.away_team_id
+WHERE m.state = 'post';
+
 -- Per-manager match record, derived by joining matches to whichever tenure row covers that date.
 CREATE OR REPLACE VIEW v_manager_match_record AS
 SELECT

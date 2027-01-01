@@ -18,6 +18,21 @@ async function fetchEspnJson(url) {
   return res.json();
 }
 
+// Season / last-5-match team stat aggregates, precomputed from the warehouse DB and published
+// as a static JSON file (see warehouse/export_team_stats.py) since this static site has no
+// backend to query the database live. Keyed by "<teamId>|<leagueCode>".
+let teamStatsCache = null;
+async function getTeamStats(teamId, leagueCode) {
+  if (!teamStatsCache) {
+    try {
+      teamStatsCache = await fetchEspnJson("./data/team_stats.json");
+    } catch (err) {
+      teamStatsCache = {};
+    }
+  }
+  return teamStatsCache[`${teamId}|${leagueCode}`] || null;
+}
+
 function parseEspnEvent(ev, leagueInfo) {
   const comp = (ev.competitions || [{}])[0];
   const competitors = comp.competitors || [];
@@ -186,6 +201,30 @@ async function getMatchSummary(leagueCode, eventId) {
   for (const side of ["home", "away"]) {
     if (competitors[side]) {
       competitors[side].lastFive = lastFiveById.get(competitors[side].id) || [];
+    }
+  }
+
+  // League table position, when this competition has a table (knockout cups won't).
+  const standingsEntries = (((data.standings || {}).groups || [])[0] || {}).standings?.entries || [];
+  const standingsById = new Map(
+    standingsEntries.map((e) => {
+      const stats = Object.fromEntries((e.stats || []).map((s) => [s.name, s.displayValue]));
+      return [
+        e.id,
+        {
+          rank: stats.rank,
+          points: stats.points,
+          played: stats.gamesPlayed,
+          wins: stats.wins,
+          draws: stats.ties,
+          losses: stats.losses,
+        },
+      ];
+    })
+  );
+  for (const side of ["home", "away"]) {
+    if (competitors[side]) {
+      competitors[side].standing = standingsById.get(competitors[side].id) || null;
     }
   }
 
@@ -480,6 +519,11 @@ async function loadMatchDetail() {
 
   try {
     const detail = await getMatchSummary(leagueCode, eventId);
+    const [homeForm, awayForm] = await Promise.all([
+      detail.home?.id ? getTeamStats(detail.home.id, leagueCode) : null,
+      detail.away?.id ? getTeamStats(detail.away.id, leagueCode) : null,
+    ]);
+    detail.teamForm = { home: homeForm, away: awayForm };
 
     state.activeDetail = detail;
     renderModalHeader(detail);
@@ -490,6 +534,27 @@ async function loadMatchDetail() {
     els.refreshMatchBtn.disabled = false;
     els.refreshMatchBtn.classList.remove("spinning");
   }
+}
+
+function ordinal(n) {
+  const num = parseInt(n, 10);
+  if (Number.isNaN(num)) return n;
+  const rem100 = num % 100;
+  if (rem100 >= 11 && rem100 <= 13) return `${num}th`;
+  switch (num % 10) {
+    case 1: return `${num}st`;
+    case 2: return `${num}nd`;
+    case 3: return `${num}rd`;
+    default: return `${num}th`;
+  }
+}
+
+function renderStandingBadge(standing) {
+  if (!standing || !standing.rank) return "";
+  const record = [standing.wins, standing.draws, standing.losses].every((v) => v !== undefined)
+    ? ` (${standing.wins}W-${standing.draws}D-${standing.losses}L)`
+    : "";
+  return `<div class="sb-standing">${escapeHtml(ordinal(standing.rank))} · ${escapeHtml(standing.points ?? "-")} pts${escapeHtml(record)}</div>`;
 }
 
 function renderFormCircles(lastFive) {
@@ -515,6 +580,7 @@ function renderModalHeader(d) {
     <div class="sb-team">
       ${d.home?.logo ? `<img class="sb-logo" src="${escapeHtml(d.home.logo)}" alt="" />` : ""}
       <div class="sb-name">${escapeHtml(d.home?.name || "Home")}</div>
+      ${renderStandingBadge(d.home?.standing)}
       ${renderFormCircles(d.home?.lastFive)}
     </div>
     <div class="sb-center">
@@ -525,6 +591,7 @@ function renderModalHeader(d) {
     <div class="sb-team">
       ${d.away?.logo ? `<img class="sb-logo" src="${escapeHtml(d.away.logo)}" alt="" />` : ""}
       <div class="sb-name">${escapeHtml(d.away?.name || "Away")}</div>
+      ${renderStandingBadge(d.away?.standing)}
       ${renderFormCircles(d.away?.lastFive)}
     </div>
   `;
@@ -566,6 +633,72 @@ function renderModalTab() {
         `;
       })
       .join("");
+    return;
+  }
+
+  if (state.activeTab === "form") {
+    const { home, away } = d.teamForm || {};
+    if (!home && !away) {
+      els.modalBody.innerHTML = `
+        <div class="empty-state">
+          No season form data available for this competition yet.
+        </div>
+      `;
+      return;
+    }
+
+    const sections = [
+      { key: "goals", label: "Goals" },
+      { key: "firstHalfGoals", label: "Goals - 1st Half" },
+      { key: "secondHalfGoals", label: "Goals - 2nd Half" },
+      { key: "corners", label: "Corners" },
+      { key: "offsides", label: "Offsides" },
+      { key: "fouls", label: "Fouls" },
+      { key: "shotsOnTarget", label: "Shots on Target" },
+      { key: "totalShots", label: "Total Shots" },
+      { key: "yellowCards", label: "Yellow Cards" },
+      { key: "possession", label: "Possession %" },
+    ];
+
+    function statRow(scope, scopeLabel, section) {
+      const h = (home && home[scope] && home[scope][section.key]) || {};
+      const a = (away && away[scope] && away[scope][section.key]) || {};
+      const hVal = h.avg ?? "-";
+      const aVal = a.avg ?? "-";
+      const hNum = parseFloat(hVal) || 0;
+      const aNum = parseFloat(aVal) || 0;
+      const total = hNum + aNum;
+      const hPct = total > 0 ? Math.round((hNum / total) * 100) : 50;
+      const aPct = 100 - hPct;
+      const totalsNote =
+        h.total !== undefined && a.total !== undefined ? ` (${h.total} / ${a.total} total)` : "";
+      return `
+        <div class="stat-row">
+          <div class="stat-labels">
+            <span class="stat-val">${escapeHtml(hVal)}</span>
+            <span class="stat-name">${escapeHtml(section.label)} &middot; ${escapeHtml(scopeLabel)}${escapeHtml(totalsNote)}</span>
+            <span class="stat-val away">${escapeHtml(aVal)}</span>
+          </div>
+          <div class="stat-bar">
+            <div class="stat-bar-home" style="width:${hPct}%"></div>
+            <div class="stat-bar-away" style="width:${aPct}%"></div>
+          </div>
+        </div>
+      `;
+    }
+
+    const matchesNote = `
+      <div class="form-meta">
+        ${home ? `${escapeHtml(home.season?.matches ?? 0)} season matches / ${escapeHtml(home.last5?.matches ?? 0)} last-5 on record for home side` : "No home-side data"} &middot;
+        ${away ? `${escapeHtml(away.season?.matches ?? 0)} season matches / ${escapeHtml(away.last5?.matches ?? 0)} last-5 on record for away side` : "No away-side data"}
+      </div>
+    `;
+
+    const rows = sections
+      .map((section) => statRow("season", "Season Avg", section) + statRow("last5", "Last 5 Avg", section))
+      .join("");
+
+    els.modalBody.innerHTML = matchesNote + rows;
     return;
   }
 
