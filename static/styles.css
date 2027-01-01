@@ -30,6 +30,77 @@ body {
   display: none !important;
 }
 
+.lock-screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  z-index: 1000;
+  padding: 20px;
+}
+
+.lock-card {
+  width: 100%;
+  max-width: 340px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 32px 28px;
+  text-align: center;
+}
+
+.lock-icon {
+  font-size: 2.5rem;
+  margin-bottom: 12px;
+}
+
+.lock-title {
+  font-size: 1.15rem;
+  margin-bottom: 6px;
+}
+
+.lock-subtitle {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-bottom: 20px;
+}
+
+.lock-pin-input {
+  width: 100%;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 1.5rem;
+  text-align: center;
+  letter-spacing: 0.5em;
+  padding: 12px;
+  margin-bottom: 14px;
+}
+
+.lock-pin-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.lock-pin-input:disabled {
+  opacity: 0.5;
+}
+
+.lock-submit {
+  width: 100%;
+  justify-content: center;
+}
+
+.lock-message {
+  margin-top: 14px;
+  font-size: 0.8rem;
+  color: var(--live);
+  min-height: 1em;
+}
+
 /* Topbar */
 .topbar {
   position: sticky;

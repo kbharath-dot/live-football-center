@@ -831,5 +831,5 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-// Initial fetch on page load
-fetchMatches();
+// Initial fetch is triggered by lock.js once the PIN gate is passed (or immediately if this
+// browser already unlocked previously) - see lock.js's reveal().

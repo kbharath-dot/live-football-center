@@ -8,6 +8,29 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
+  <div id="lock-screen" class="lock-screen">
+    <div class="lock-card">
+      <div class="lock-icon" aria-hidden="true">⚽</div>
+      <h1 class="lock-title">Live Football Match Center</h1>
+      <p class="lock-subtitle">Enter PIN to continue</p>
+      <form id="lock-form" autocomplete="off">
+        <input
+          id="lock-pin"
+          class="lock-pin-input"
+          type="password"
+          inputmode="numeric"
+          pattern="[0-9]*"
+          maxlength="4"
+          placeholder="••••"
+          autocomplete="off"
+        />
+        <button type="submit" class="btn btn-primary lock-submit">Unlock</button>
+      </form>
+      <p id="lock-message" class="lock-message"></p>
+    </div>
+  </div>
+
+  <div id="app-root" class="hidden">
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
@@ -71,7 +94,9 @@
       <div id="modal-body" class="modal-body"></div>
     </div>
   </div>
+  </div>
 
   <script src="./app.js"></script>
+  <script src="./lock.js"></script>
 </body>
 </html>
