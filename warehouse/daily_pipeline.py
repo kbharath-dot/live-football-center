@@ -18,6 +18,7 @@ import logging
 import smtplib
 import sys
 import traceback
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from email.mime.text import MIMEText
 from pathlib import Path
@@ -69,28 +70,36 @@ def run() -> str:
         pending = get_pending_matches(conn)
         log.info("%d matches pending detail load", len(pending))
 
+        meta_by_id = {m[0]: m for m in pending}
         results = []
-        for match_id, league_code, match_date, home, away in pending:
-            try:
-                detail = fetch_one(league_code, match_id)
-            except Exception as exc:
-                log.warning("failed to fetch %s: %s", match_id, exc)
-                continue
-            with conn.cursor() as cur:
-                write_match_detail(cur, detail)
-            conn.commit()
-            results.append(
-                {
-                    "match_id": match_id,
-                    "date": match_date,
-                    "home": home,
-                    "away": away,
-                    "team_stats_rows": len(detail["team_stats"]),
-                    "event_rows": len(detail["events"]),
-                    "lineup_rows": len(detail["lineups"]),
-                }
-            )
-            log.info("loaded %s %s vs %s", match_id, home, away)
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            futures = {
+                pool.submit(fetch_one, m[1], m[0]): m[0] for m in pending
+            }
+            for fut in as_completed(futures):
+                match_id = futures[fut]
+                _, _, match_date, home, away = meta_by_id[match_id]
+                try:
+                    detail = fut.result()
+                except Exception as exc:
+                    log.warning("failed to fetch %s: %s", match_id, exc)
+                    continue
+                with conn.cursor() as cur:
+                    write_match_detail(cur, detail)
+                conn.commit()
+                results.append(
+                    {
+                        "match_id": match_id,
+                        "date": match_date,
+                        "home": home,
+                        "away": away,
+                        "team_stats_rows": len(detail["team_stats"]),
+                        "event_rows": len(detail["events"]),
+                        "lineup_rows": len(detail["lineups"]),
+                    }
+                )
+                log.info("loaded %s %s vs %s", match_id, home, away)
+        results.sort(key=lambda r: r["date"])
     finally:
         conn.close()
 
