@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Football Match Center</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <div>
+          <h1>Live Football Match Center</h1>
+          <p class="subtitle">Premier League · Serie A · La Liga · Primeira Liga · Bundesliga</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="last-updated" class="last-updated">Not loaded yet</span>
+        <button id="refresh-all-btn" class="btn btn-primary" type="button">
+          <span class="btn-icon" aria-hidden="true">↻</span>
+          <span>Refresh All</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="filters-bar" aria-label="Filters">
+      <div id="league-filters" class="pill-group"></div>
+      <div id="status-filters" class="pill-group">
+        <button class="pill active" data-status="all" type="button">Live &amp; 24h</button>
+        <button class="pill" data-status="in" type="button">Live Now</button>
+        <button class="pill" data-status="pre1h" type="button">Lineups Window (≤1h)</button>
+        <button class="pill" data-status="pre" type="button">Upcoming</button>
+        <button class="pill" data-status="post" type="button">Finished</button>
+      </div>
+    </section>
+
+    <div id="error-banner" class="error-banner hidden"></div>
+    <section id="matches-container" class="matches-container"></section>
+  </main>
+
+  <!-- Match Detail Modal -->
+  <div id="match-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+    <div class="modal-card">
+      <div class="modal-topbar">
+        <span id="modal-league" class="modal-league"></span>
+        <div class="modal-actions">
+          <button id="refresh-match-btn" class="btn btn-secondary" type="button">
+            <span class="btn-icon" aria-hidden="true">↻</span>
+            <span>Refresh Match</span>
+          </button>
+          <button id="close-modal-btn" class="btn-close" type="button" aria-label="Close">✕</button>
+        </div>
+      </div>
+
+      <div id="modal-scoreboard" class="modal-scoreboard"></div>
+
+      <div class="modal-tabs" role="tablist">
+        <button class="tab-btn active" data-tab="stats" type="button">Match Stats</button>
+        <button class="tab-btn" data-tab="lineups" type="button">Lineups</button>
+        <button class="tab-btn" data-tab="events" type="button">Key Events</button>
+      </div>
+
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
