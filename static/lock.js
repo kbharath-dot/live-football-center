@@ -5,10 +5,12 @@
   const PIN = "8051";
   const MAX_ATTEMPTS = 3;
   const LOCKOUT_MS = 60 * 60 * 1000; // 1 hour
+  const IDLE_TIMEOUT_MS = 25 * 60 * 1000; // auto-logout after 25 min idle / backgrounded
 
   const STORAGE_UNLOCKED = "lfc_unlocked";
   const STORAGE_ATTEMPTS = "lfc_attempts";
   const STORAGE_LOCK_UNTIL = "lfc_lock_until";
+  const STORAGE_LAST_ACTIVE = "lfc_last_active";
 
   const lockScreen = document.getElementById("lock-screen");
   const appRoot = document.getElementById("app-root");
@@ -18,9 +20,21 @@
   const submitBtn = form.querySelector("button[type=submit]");
 
   let lockoutTimer = null;
+  let idleInterval = null;
+  let idleListenersAttached = false;
 
   function isUnlocked() {
     return localStorage.getItem(STORAGE_UNLOCKED) === "true";
+  }
+
+  function touchActivity() {
+    if (isUnlocked()) {
+      localStorage.setItem(STORAGE_LAST_ACTIVE, String(Date.now()));
+    }
+  }
+
+  function getLastActive() {
+    return parseInt(localStorage.getItem(STORAGE_LAST_ACTIVE) || "0", 10);
   }
 
   function getAttempts() {
@@ -39,8 +53,54 @@
   function reveal() {
     lockScreen.classList.add("hidden");
     appRoot.classList.remove("hidden");
+    localStorage.setItem(STORAGE_LAST_ACTIVE, String(Date.now()));
+    startIdleWatch();
     if (typeof window.fetchMatches === "function") {
       window.fetchMatches();
+    }
+  }
+
+  function lockSession(reason) {
+    localStorage.removeItem(STORAGE_UNLOCKED);
+    localStorage.removeItem(STORAGE_LAST_ACTIVE);
+    stopIdleWatch();
+    appRoot.classList.add("hidden");
+    lockScreen.classList.remove("hidden");
+    input.value = "";
+    message.textContent = reason || "";
+    if (!checkLockout()) {
+      setDisabled(false);
+      input.focus();
+    }
+  }
+
+  function checkIdle() {
+    if (!isUnlocked()) return;
+    const lastActive = getLastActive();
+    if (lastActive && Date.now() - lastActive >= IDLE_TIMEOUT_MS) {
+      lockSession("Session timed out after 25 minutes of inactivity. Enter PIN to continue.");
+    }
+  }
+
+  function startIdleWatch() {
+    if (idleListenersAttached) return;
+    idleListenersAttached = true;
+    ["click", "keydown", "mousemove", "scroll", "touchstart", "wheel"].forEach((evt) => {
+      document.addEventListener(evt, touchActivity, { passive: true });
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        checkIdle();
+      }
+    });
+    window.addEventListener("focus", checkIdle);
+    idleInterval = setInterval(checkIdle, 15000);
+  }
+
+  function stopIdleWatch() {
+    if (idleInterval) {
+      clearInterval(idleInterval);
+      idleInterval = null;
     }
   }
 
@@ -85,7 +145,16 @@
   }
 
   if (isUnlocked()) {
-    reveal();
+    const lastActive = getLastActive();
+    if (lastActive && Date.now() - lastActive >= IDLE_TIMEOUT_MS) {
+      localStorage.removeItem(STORAGE_UNLOCKED);
+      localStorage.removeItem(STORAGE_LAST_ACTIVE);
+      if (!checkLockout()) {
+        message.textContent = "Session timed out after 25 minutes of inactivity. Enter PIN to continue.";
+      }
+    } else {
+      reveal();
+    }
   } else {
     checkLockout();
   }
