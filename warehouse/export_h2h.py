@@ -16,6 +16,7 @@ import json
 from pathlib import Path
 
 from db import get_connection
+from leagues import season_label
 
 OUTPUT_PATH = Path(__file__).resolve().parent.parent / "static" / "data" / "h2h.json"
 
@@ -57,6 +58,7 @@ def export() -> None:
         record = {
             "matchId": rec["match_id"],
             "date": rec["match_date"].isoformat(),
+            "season": season_label(rec["match_date"]),
             "league": rec["league_code"],
             "venue": rec["venue"],
             "homeId": rec["home_team_id"],
