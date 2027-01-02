@@ -33,6 +33,70 @@ async function getTeamStats(teamId, leagueCode) {
   return teamStatsCache[`${teamId}|${leagueCode}`] || null;
 }
 
+// Head-to-head / venue match history, precomputed the same way (see warehouse/export_h2h.py).
+let h2hCache = null;
+async function getH2H() {
+  if (!h2hCache) {
+    try {
+      h2hCache = await fetchEspnJson("./data/h2h.json");
+    } catch (err) {
+      h2hCache = { pairs: {}, venues: {} };
+    }
+  }
+  return h2hCache;
+}
+
+function resultForTeam(match, teamId) {
+  const id = String(teamId);
+  if (String(match.homeId) === id) {
+    if (match.homeScore > match.awayScore) return "W";
+    if (match.homeScore < match.awayScore) return "L";
+    return "D";
+  }
+  if (String(match.awayId) === id) {
+    if (match.awayScore > match.homeScore) return "W";
+    if (match.awayScore < match.homeScore) return "L";
+    return "D";
+  }
+  return null;
+}
+
+function opponentNameFor(match, teamId) {
+  return String(match.homeId) === String(teamId) ? match.awayName : match.homeName;
+}
+
+// Builds the three head-to-head circle rows, all from the home team's perspective (it's their
+// stadium, and the comparison is against the current match's away team): head-to-head at this
+// venue (last 5), this venue overall / any opponent (last 10), and head-to-head overall (last
+// 10). Each list is mapped into the same {result, score, opponent} shape renderFormCircles()
+// already expects so the existing circle UI is reused as-is.
+function buildHeadToHead(h2h, currentMatchId, homeId, awayId, venue) {
+  if (!homeId || !awayId) return null;
+  const pairKey = [String(homeId), String(awayId)].sort().join("_");
+  const pairHistory = (h2h.pairs[pairKey] || []).filter((m) => String(m.matchId) !== String(currentMatchId));
+  const venueHistory = (venue ? h2h.venues[venue] || [] : []).filter(
+    (m) => String(m.matchId) !== String(currentMatchId) && String(m.homeId) === String(homeId)
+  );
+
+  const h2hAtVenue = pairHistory.filter((m) => m.venue === venue).slice(0, 5);
+  const h2hOverall = pairHistory.slice(0, 10);
+  const venueOverall = venueHistory.slice(0, 10);
+
+  return {
+    h2hAtVenue: h2hAtVenue.map((m) => toFormEntry(m, homeId)),
+    h2hOverall: h2hOverall.map((m) => toFormEntry(m, homeId)),
+    venueOverall: venueOverall.map((m) => toFormEntry(m, homeId)),
+  };
+}
+
+function toFormEntry(match, teamId) {
+  return {
+    result: resultForTeam(match, teamId),
+    score: `${match.homeScore}-${match.awayScore}`,
+    opponent: opponentNameFor(match, teamId),
+  };
+}
+
 function parseEspnEvent(ev, leagueInfo) {
   const comp = (ev.competitions || [{}])[0];
   const competitors = comp.competitors || [];
@@ -519,11 +583,13 @@ async function loadMatchDetail() {
 
   try {
     const detail = await getMatchSummary(leagueCode, eventId);
-    const [homeForm, awayForm] = await Promise.all([
+    const [homeForm, awayForm, h2h] = await Promise.all([
       detail.home?.id ? getTeamStats(detail.home.id, leagueCode) : null,
       detail.away?.id ? getTeamStats(detail.away.id, leagueCode) : null,
+      getH2H(),
     ]);
     detail.teamForm = { home: homeForm, away: awayForm };
+    detail.headToHead = buildHeadToHead(h2h, eventId, detail.home?.id, detail.away?.id, detail.venue);
 
     state.activeDetail = detail;
     renderModalHeader(detail);
@@ -568,6 +634,33 @@ function renderFormCircles(lastFive) {
     })
     .join("");
   return `<div class="form-circles">${circles}</div>`;
+}
+
+function renderHeadToHead(d) {
+  const hh = d.headToHead;
+  const homeName = d.home?.name || "Home";
+  const awayName = d.away?.name || "Away";
+  const venue = d.venue || "this venue";
+  if (!hh || (hh.h2hAtVenue.length === 0 && hh.h2hOverall.length === 0 && hh.venueOverall.length === 0)) {
+    return "";
+  }
+  const row = (label, entries) =>
+    entries.length
+      ? `
+        <div class="h2h-row">
+          <div class="h2h-label">${escapeHtml(label)}</div>
+          ${renderFormCircles(entries)}
+        </div>
+      `
+      : "";
+  return `
+    <div class="h2h-section">
+      <div class="h2h-title">${escapeHtml(homeName)} vs ${escapeHtml(awayName)} &middot; head-to-head</div>
+      ${row(`Last ${hh.h2hAtVenue.length} H2H at ${venue}`, hh.h2hAtVenue)}
+      ${row(`Last ${hh.venueOverall.length} at ${venue} (any opponent)`, hh.venueOverall)}
+      ${row(`Last ${hh.h2hOverall.length} H2H overall`, hh.h2hOverall)}
+    </div>
+  `;
 }
 
 function renderModalHeader(d) {
@@ -698,7 +791,7 @@ function renderModalTab() {
       .map((section) => statRow("season", "Season Avg", section) + statRow("last5", "Last 5 Avg", section))
       .join("");
 
-    els.modalBody.innerHTML = matchesNote + rows;
+    els.modalBody.innerHTML = renderHeadToHead(d) + matchesNote + rows;
     return;
   }
 
