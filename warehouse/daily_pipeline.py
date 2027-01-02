@@ -27,6 +27,7 @@ from db import get_connection
 from discover_matches import discover
 from discover_cup_matches import discover_cups
 from export_team_stats import export as export_team_stats
+from export_h2h import export as export_h2h
 from leagues import discovery_years
 from load_match_details import fetch_one, write_match_detail
 from load_managers import load as load_managers
@@ -126,6 +127,9 @@ def run() -> str:
 
     log.info("exporting team stats JSON for the static frontend")
     export_team_stats()
+
+    log.info("exporting head-to-head / venue history JSON for the static frontend")
+    export_h2h()
 
     elapsed = (datetime.now(timezone.utc) - started).total_seconds()
     return build_report(results, elapsed), build_report_html(results, elapsed)
